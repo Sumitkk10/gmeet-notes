@@ -42,3 +42,7 @@ When enabled, each new Google Doc gets meeting notes at the front, followed by t
 Saving a new transcript schedules a single background summary run at least one minute later, even after you close Brave. If the notes are still missing after an attempt fails, the script schedules up to three more attempts with minimum delays of one, two, and four minutes. When the queue is empty, no scheduled run remains. Existing documents are skipped.
 
 If a summary fails, the transcript stays in the Doc. Check **Executions** in Apps Script for details. After fixing the cause, run `retryFailedMeetNotesSummaries` to requeue summaries that reached the retry limit. The default model is Gemini 3.5 Flash-Lite. You can change it with the optional `GEMINI_MODEL` script property.
+
+### Gemini free tier privacy
+
+If you enable summaries using the Gemini API free tier, Google may use the transcript text sent to Gemini and the generated summaries to improve its products and services. See the [Gemini API terms](https://aistudio.google.com/docs/terms#data-use-unpaid) for details and regional exceptions.
