@@ -1,8 +1,11 @@
 const statusEl = document.querySelector("#status");
 const toggleButton = document.querySelector("#toggle");
 const downloadButton = document.querySelector("#download");
+const driveStatus = document.querySelector("#drive-status");
+const driveDocument = document.querySelector("#drive-document");
 const PREFIX = "meet-notes:transcript:";
 const LATEST_TRANSCRIPT_KEY = "meet-notes:latest-transcript";
+const DRIVE_STATUS_KEY = "meet-notes:drive-status";
 
 let tabId;
 let state;
@@ -10,6 +13,23 @@ let downloadMeetingId;
 let busy = false;
 let manuallyStopped = false;
 let messageError;
+
+function renderDriveStatus(status) {
+  driveStatus.hidden = !status;
+  driveDocument.hidden = status?.state !== "saved";
+  if (status?.state === "saved") {
+    driveStatus.textContent = `Saved to Drive: ${status.title}`;
+    driveDocument.href = `https://docs.google.com/document/d/${status.documentId}/edit`;
+  } else if (status?.state === "pending") {
+    driveStatus.textContent = "Waiting to save to Google Drive…";
+  } else if (status?.state === "error") {
+    driveStatus.textContent = status.willRetry
+      ? "Google Drive upload will retry. The transcript is saved locally."
+      : status.message;
+  }
+}
+
+document.querySelector("#drive-settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
 function renderStatus() {
   toggleButton.disabled = busy || !(state?.active || state?.inCall);
@@ -103,9 +123,15 @@ async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.url?.startsWith("https://meet.google.com/")) tabId = tab.id;
   await refreshState();
-  chrome.storage.onChanged.addListener((_changes, area) => {
-    if (area === "local") void refreshTranscript();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (DRIVE_STATUS_KEY in changes) renderDriveStatus(changes[DRIVE_STATUS_KEY].newValue);
+    if (LATEST_TRANSCRIPT_KEY in changes || Object.keys(changes).some((key) => key.startsWith(PREFIX))) {
+      void refreshTranscript();
+    }
   });
+  const drive = await chrome.storage.local.get(DRIVE_STATUS_KEY);
+  renderDriveStatus(drive[DRIVE_STATUS_KEY]);
   if (tabId !== undefined) setInterval(refreshState, 750);
 }
 

@@ -11,8 +11,11 @@
       <h1>Meet Notes</h1>
       <p id="status" role="status">Checking this tab…</p>
       <button id="toggle" type="button" disabled>Start capture</button>
-      <p class="hint">Meet Notes turns captions on when possible. Transcript stays in this browser until you remove the extension or clear its data.</p>
+      <p class="hint">Meet Notes turns on captions and keeps a local copy of your transcript.</p>
       <button id="download" class="secondary" type="button" disabled>Download transcript</button>
+      <p id="drive-status" class="hint" role="status" hidden></p>
+      <a id="drive-document" target="_blank" rel="noopener" hidden>Open latest Google Doc</a>
+      <button id="drive-settings" class="secondary" type="button">Google Drive settings</button>
     </main>
     <script src="popup.js"></script>
   </body>

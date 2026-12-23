@@ -1,10 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Meet Notes",
-  "version": "0.1.0",
-  "description": "Save Google Meet captions as a transcript on your device.",
-  "permissions": ["storage", "activeTab"],
+  "version": "0.2.0",
+  "description": "Save Google Meet captions as transcripts and send finished captures to Google Drive.",
+  "permissions": ["storage", "activeTab", "alarms"],
   "host_permissions": ["https://meet.google.com/*"],
+  "optional_host_permissions": ["https://script.google.com/*", "https://script.googleusercontent.com/*"],
+  "background": { "service_worker": "drive-worker.js" },
+  "options_ui": { "page": "drive-settings.html", "open_in_tab": true },
   "action": {
     "default_title": "Meet Notes",
     "default_popup": "popup.html"

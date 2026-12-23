@@ -1,0 +1,10 @@
+{
+  "timeZone": "Etc/UTC",
+  "runtimeVersion": "V8",
+  "dependencies": {
+    "enabledAdvancedServices": [
+      { "userSymbol": "Drive", "serviceId": "drive", "version": "v3" }
+    ]
+  },
+  "oauthScopes": ["https://www.googleapis.com/auth/drive.file"]
+}

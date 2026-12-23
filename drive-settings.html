@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Meet Notes · Google Drive</title>
+    <link rel="stylesheet" href="popup.css">
+    <link rel="stylesheet" href="drive-settings.css">
+  </head>
+  <body>
+    <main>
+      <h1>Save to Google Drive</h1>
+      <p>Send each finished transcript to a Google Doc in your <strong>gmeet-notes</strong> folder.</p>
+      <form id="connection">
+        <label for="endpoint">Apps Script deployment URL</label>
+        <input id="endpoint" name="endpoint" type="url" placeholder="https://script.google.com/macros/s/…/exec"
+               spellcheck="false" required>
+        <label for="code">Setup code</label>
+        <div class="code-row">
+          <input id="code" name="code" type="password" autocomplete="off" minlength="64" maxlength="64" required>
+          <button id="copy-code" class="secondary" type="button">Copy setup code</button>
+        </div>
+        <p class="hint">Set this code as the <code>MEET_NOTES_CODE</code> script property before connecting.</p>
+        <button id="connect" type="submit">Connect Google Drive</button>
+      </form>
+      <p id="connection-status" role="status"></p>
+      <div class="actions">
+        <button id="retry" class="secondary" type="button" hidden>Retry pending uploads</button>
+        <button id="disconnect" class="secondary" type="button" hidden>Disconnect</button>
+      </div>
+      <a href="https://script.google.com/" target="_blank" rel="noopener">Open Google Apps Script</a>
+    </main>
+    <script src="drive-settings.js"></script>
+  </body>
+</html>

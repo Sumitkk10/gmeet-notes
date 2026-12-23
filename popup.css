@@ -7,3 +7,5 @@ button { width: 100%; border: 0; border-radius: 6px; padding: 10px 12px; backgro
 button:disabled { cursor: default; opacity: .5; }
 .hint { margin: 12px 0 16px; color: #5f6368; font-size: 12px; }
 button.secondary { border: 1px solid #dadce0; background: white; color: #1a73e8; }
+#drive-settings { margin-top: 8px; }
+#drive-document { color: #1a73e8; }

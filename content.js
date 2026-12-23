@@ -31,6 +31,12 @@ function meetingKey() {
   return location.pathname.split("/").filter(Boolean)[0] || null;
 }
 
+function meetingTitle(meetingId) {
+  const title = clean(document.title.match(/^(?:Google )?Meet\s*[-–—:]\s*(.+)$/i)?.[1]);
+  if (/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/i.test(title) || title.toLowerCase() === meetingId.toLowerCase()) return "";
+  return title;
+}
+
 function clean(value) {
   return (value || "").replace(/\s+/g, " ").trim();
 }
@@ -178,9 +184,13 @@ function existingTranscriptText(transcript) {
     .map(({ at, text }) => `[${new Date(at).toLocaleTimeString()}] ${text}`).join("\n");
 }
 
+function transcriptText(session) {
+  return session.lines.map(({ speaker, text }) => `${speaker || "Unknown speaker"}: ${text}`).join("\n");
+}
+
 function saveTranscript(session) {
   const key = `${STORAGE_PREFIX}${session.meetingId}`;
-  const text = session.lines.map(({ speaker, text }) => `${speaker || "Unknown speaker"}: ${text}`).join("\n");
+  const text = transcriptText(session);
   const updatedAt = Date.now();
 
   pendingSave = pendingSave.then(async () => {
@@ -247,10 +257,23 @@ function recordCaptions(session, region, elements) {
 
 function stopCapture(ended) {
   if (!capture) return;
-  capture.observer.disconnect();
-  clearInterval(capture.timer);
-  if (ended) lastEndedMeeting = capture.meetingId;
+  const session = capture;
   capture = undefined;
+  session.observer.disconnect();
+  clearInterval(session.timer);
+  if (ended) lastEndedMeeting = session.meetingId;
+  if (session.lines.length) {
+    void chrome.runtime.sendMessage({
+      type: "MEET_NOTES_DRIVE_FINISHED",
+      captureId: session.id,
+      title: session.title || new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium", timeStyle: "short",
+      }).format(session.startedAt),
+      text: transcriptText(session),
+    }).then((result) => {
+      if (!result?.ok) console.error("Meet Notes could not queue Drive export");
+    }).catch((error) => console.error("Meet Notes could not queue Drive export", error));
+  }
 }
 
 function hoverCaptionMenu(button) {
@@ -318,6 +341,7 @@ function scan(controls = callControls(), allowActivation = true) {
     stopCapture(true);
     return;
   }
+  session.title ||= meetingTitle(session.meetingId);
 
   const region = captionRegion();
   const elements = captionElements(region);
@@ -348,7 +372,9 @@ function startCapture(controls) {
 
   lastEndedMeeting = undefined;
   capture = {
+    id: crypto.randomUUID(),
     meetingId,
+    title: meetingTitle(meetingId),
     startedAt: Date.now(),
     captionClicks: 0,
     nextActivationAt: 0,
