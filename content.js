@@ -2,6 +2,8 @@ const STORAGE_PREFIX = "meet-notes:transcript:";
 const LATEST_TRANSCRIPT_KEY = "meet-notes:latest-transcript";
 const CAPTION_REGION = '[role="region"][aria-label="Captions" i]';
 const CAPTION_TEXT = ".ygicle, .VbkSUe";
+const CAPTION_SPEAKER = ".NWpY1d";
+const CAPTION_AVATAR = 'img[data-iml], img[src*="googleusercontent.com"]';
 const INTERFACE_TEXT = [
   "button", "[role=button]", "[role=menu]", "[role=dialog]",
   "[role=status]", "[role=alert]", "[role=tooltip]", "[role=toolbar]", "[aria-hidden=true]",
@@ -125,18 +127,48 @@ function captionElements(region) {
   // Meet's caption rows contain a speaker avatar followed by the speech block.
   // The shape provides a fallback when Meet renames the caption text classes.
   const speech = new Set();
-  for (const avatar of region.querySelectorAll('img[data-iml], img[src*="googleusercontent.com"]')) {
+  for (const avatar of region.querySelectorAll(CAPTION_AVATAR)) {
     for (let row = avatar.parentElement; row && row !== region; row = row.parentElement) {
       const last = row.lastElementChild;
       if (!last || last.contains(avatar)) continue;
       if (last.matches("div") && !last.querySelector("img") && !last.closest(INTERFACE_TEXT) &&
           !last.querySelector(INTERFACE_TEXT) && isVisible(last)) {
-        speech.add(last);
+        // Some layouts wrap the speaker name and caption in the same block.
+        const tail = last.lastElementChild;
+        const header = last.firstElementChild;
+        const hasHeader = header?.matches(`span, ${CAPTION_SPEAKER}`) || header?.querySelector(CAPTION_SPEAKER);
+        speech.add(hasHeader && tail !== header && tail?.matches("div") ? tail : last);
       }
       break;
     }
   }
   return [...speech];
+}
+
+function captionSpeaker(node, region, elements) {
+  // Stop at the next caption so a missing name never borrows another row's.
+  for (let row = node.parentElement, depth = 0;
+       row && row !== region && row !== document.body && depth < 5;
+       row = row.parentElement, depth++) {
+    if (elements.some((other) => other !== node && row.contains(other))) break;
+
+    const namesBeforeCaption = (selector) => [...row.querySelectorAll(selector)].filter(
+      (name) => !node.contains(name) && !name.contains(node) &&
+        (name.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        !name.closest(INTERFACE_TEXT) && isVisible(name),
+    );
+    const labels = namesBeforeCaption(CAPTION_SPEAKER);
+    if (labels.length === 1) return clean(labels[0].innerText) || undefined;
+    if (labels.length > 1) break;
+
+    // The caption row can still be recognized by its avatar and a single
+    // name span when Meet changes the class used for names.
+    if (region && row.querySelector(CAPTION_AVATAR)) {
+      const spans = namesBeforeCaption("span").filter((span) => !span.children.length && clean(span.innerText));
+      if (spans.length === 1) return clean(spans[0].innerText);
+      break;
+    }
+  }
 }
 
 function existingTranscriptText(transcript) {
@@ -148,7 +180,7 @@ function existingTranscriptText(transcript) {
 
 function saveTranscript(session) {
   const key = `${STORAGE_PREFIX}${session.meetingId}`;
-  const text = session.lines.map((line) => line.text).join("\n");
+  const text = session.lines.map(({ speaker, text }) => `${speaker || "Unknown speaker"}: ${text}`).join("\n");
   const updatedAt = Date.now();
 
   pendingSave = pendingSave.then(async () => {
@@ -170,7 +202,7 @@ function saveTranscript(session) {
   });
 }
 
-function recordCaptions(session, elements) {
+function recordCaptions(session, region, elements) {
   const current = new Map();
   const replaced = new Map(session.visibleLines);
   for (const node of elements) replaced.delete(node);
@@ -179,11 +211,15 @@ function recordCaptions(session, elements) {
   for (const node of elements) {
     const text = clean(node.innerText);
     if (!text) continue;
+    const speaker = captionSpeaker(node, region, elements);
 
     let line = session.visibleLines.get(node);
+    // Meet can also reuse the same caption element when another person speaks.
+    if (line?.speaker && speaker && line.speaker !== speaker) line = undefined;
     if (!line) {
       // Meet can rebuild a row while its caption is still visible.
       for (const [oldNode, oldLine] of replaced) {
+        if (oldLine.speaker !== speaker) continue;
         if (oldLine.text !== text && !(oldLine.text.length >= 8 && text.startsWith(oldLine.text))) continue;
         line = oldLine;
         replaced.delete(oldNode);
@@ -196,6 +232,10 @@ function recordCaptions(session, elements) {
     }
     if (line.text !== text) {
       line.text = text;
+      changed = true;
+    }
+    if (speaker && line.speaker !== speaker) {
+      line.speaker = speaker;
       changed = true;
     }
     current.set(node, line);
@@ -295,7 +335,7 @@ function scan(controls = callControls(), allowActivation = true) {
   session.captionsOn = captions?.on === true || Boolean(elements.length) || (captions?.on !== false && Boolean(region));
   if (session.captionsOn) {
     session.activationFinished = true;
-    recordCaptions(session, elements);
+    recordCaptions(session, region, elements);
   } else if (allowActivation) {
     activateCaptions(session, controls);
   }
