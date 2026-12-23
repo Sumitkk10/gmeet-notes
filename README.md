@@ -36,7 +36,7 @@ When enabled, each new Google Doc gets meeting notes at the front, followed by t
 
 1. In your existing Apps Script project, update [Code.gs](apps-script/Code.gs) and [appsscript.json](apps-script/appsscript.json), and add [Summary.gs](apps-script/Summary.gs).
 2. Get a key from [Google AI Studio](https://aistudio.google.com/api-keys). In **Project Settings → Script Properties**, add `GEMINI_API_KEY` and leave `MEET_NOTES_CODE` in place. The key is stored in the script project. Enabling summaries sends transcript text from the saved Google Doc to the Gemini API.
-3. In the Apps Script editor, select `enableMeetNotesSummaries` from the function list and click **Run**. Approve the requested permissions. This checks the key and removes the old five-minute trigger if you previously set one up.
+3. In the Apps Script editor, select `enableMeetNotesSummaries` from the function list and click **Run**. Approve the requested permissions. This checks the key.
 4. Choose **Deploy → Manage deployments**, edit your existing web app, select **New version**, and deploy it. Keep using the same web app URL in Meet Notes.
 
 Saving a new transcript schedules a single background summary run at least one minute later, even after you close Brave. If the notes are still missing after an attempt fails, the script schedules up to three more attempts with minimum delays of one, two, and four minutes. When the queue is empty, no scheduled run remains. Existing documents are skipped.
