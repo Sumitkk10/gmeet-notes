@@ -1,6 +1,6 @@
 # Meet Notes
 
-Meet Notes is a Chromium extension that saves Google Meet live captions locally and can export completed captures to Google Drive.
+Meet Notes is a Chromium extension that saves Google Meet live captions (on gdocs if connected, and you have the option to download a text file locally as well) and summarizes it.
 
 ## Load the extension
 
