@@ -1,5 +1,3 @@
-const STORAGE_PREFIX = "meet-notes:transcript:";
-const LATEST_TRANSCRIPT_KEY = "meet-notes:latest-transcript";
 const CAPTION_REGION = '[role="region"][aria-label="Captions" i]';
 const CAPTION_TEXT = ".ygicle, .VbkSUe";
 const CAPTION_SPEAKER = ".NWpY1d";
@@ -25,7 +23,7 @@ const CAPTION_MENU_DELAY = 800;
 
 let capture;
 let lastEndedMeeting;
-let pendingSave = Promise.resolve();
+let lastCaptureId;
 
 function meetingKey() {
   return location.pathname.split("/").filter(Boolean)[0] || null;
@@ -177,39 +175,25 @@ function captionSpeaker(node, region, elements) {
   }
 }
 
-function existingTranscriptText(transcript) {
-  if (transcript?.text) return transcript.text;
-  // Keep older downloads readable after a meeting gets its first new caption.
-  return (transcript?.lines || [])
-    .map(({ at, text }) => `[${new Date(at).toLocaleTimeString()}] ${text}`).join("\n");
-}
-
 function transcriptText(session) {
   return session.lines.map(({ speaker, text }) => `${speaker || "Unknown speaker"}: ${text}`).join("\n");
 }
 
-function saveTranscript(session) {
-  const key = `${STORAGE_PREFIX}${session.meetingId}`;
-  const text = transcriptText(session);
-  const updatedAt = Date.now();
-
-  pendingSave = pendingSave.then(async () => {
-    if (!session.previousTranscript) {
-      const { [key]: previous } = await chrome.storage.local.get(key);
-      session.previousTranscript = previous || {};
-    }
-
-    const previous = session.previousTranscript;
-    const combined = [existingTranscriptText(previous), text].filter(Boolean).join("\n");
-    await chrome.storage.local.set({
-      [key]: { meetingId: session.meetingId, startedAt: previous.startedAt || session.startedAt, updatedAt, text: combined },
-      [LATEST_TRANSCRIPT_KEY]: session.meetingId,
+async function sendTranscript(session, event, payload) {
+  try {
+    const result = await chrome.runtime.sendMessage({
+      type: `MEET_NOTES_TRANSCRIPT_${event}`, captureId: session.id, title: session.title, ...payload,
     });
+    if (!result?.ok) throw new Error(result?.message || "Transcript storage is unavailable.");
     session.saveFailed = false;
-  }).catch((error) => {
+  } catch (error) {
     session.saveFailed = true;
     console.error("Meet Notes could not save the transcript", error);
-  });
+  }
+}
+
+function saveTranscript(session) {
+  return sendTranscript(session, "UPDATE", { text: transcriptText(session) });
 }
 
 function recordCaptions(session, region, elements) {
@@ -262,18 +246,8 @@ function stopCapture(ended) {
   session.observer.disconnect();
   clearInterval(session.timer);
   if (ended) lastEndedMeeting = session.meetingId;
-  if (session.lines.length) {
-    void chrome.runtime.sendMessage({
-      type: "MEET_NOTES_DRIVE_FINISHED",
-      captureId: session.id,
-      title: session.title || new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium", timeStyle: "short",
-      }).format(session.startedAt),
-      text: transcriptText(session),
-    }).then((result) => {
-      if (!result?.ok) console.error("Meet Notes could not queue Drive export");
-    }).catch((error) => console.error("Meet Notes could not queue Drive export", error));
-  }
+  lastCaptureId = session.id;
+  return sendTranscript(session, "FINISH", { text: transcriptText(session) });
 }
 
 function hoverCaptionMenu(button) {
@@ -383,6 +357,7 @@ function startCapture(controls) {
     sawLeaveControl: Boolean(controls.leave),
     observer: new MutationObserver(() => scan()),
   };
+  void sendTranscript(capture, "BEGIN", { meetingId, startedAt: capture.startedAt });
   capture.observer.observe(document.documentElement, {
     subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: [
@@ -403,6 +378,7 @@ function getState() {
     inCall: Boolean(meetingId && !controls.ended &&
       (controls.leave || controls.captions || controls.captionMenu || captionRegion())),
     meetingId,
+    captureId: capture?.id || lastCaptureId,
     endedMeetingId: lastEndedMeeting,
     captionsOn: Boolean(capture?.captionsOn),
     waitingForCaptions: Boolean(capture && !capture.activationFinished &&
@@ -421,8 +397,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
       reply(getState());
     } else {
       if (capture) scan(callControls(), false);
-      stopCapture(false);
-      pendingSave.then(() => reply(getState()));
+      Promise.resolve(stopCapture(false)).then(() => reply(getState()));
       return true;
     }
   }

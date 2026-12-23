@@ -1,6 +1,7 @@
 const statusEl = document.querySelector("#status");
 const toggleButton = document.querySelector("#toggle");
 const downloadButton = document.querySelector("#download");
+const downloadStatus = document.querySelector("#download-status");
 const driveStatus = document.querySelector("#drive-status");
 const driveDocument = document.querySelector("#drive-document");
 const PREFIX = "meet-notes:transcript:";
@@ -9,7 +10,9 @@ const DRIVE_STATUS_KEY = "meet-notes:drive-status";
 
 let tabId;
 let state;
-let downloadMeetingId;
+let downloadKey;
+let downloading = false;
+let transcriptRefresh = 0;
 let busy = false;
 let manuallyStopped = false;
 let messageError;
@@ -47,18 +50,24 @@ function renderStatus() {
 }
 
 async function refreshTranscript() {
+  const refresh = ++transcriptRefresh;
   const meetingId = state?.inCall ? state.meetingId : (state?.endedMeetingId || state?.meetingId);
-  const keys = meetingId ? [`${PREFIX}${meetingId}`, LATEST_TRANSCRIPT_KEY] : [LATEST_TRANSCRIPT_KEY];
+  const id = state?.captureId || meetingId;
+  const key = id ? `${PREFIX}${id}` : undefined;
+  const keys = key ? [key, LATEST_TRANSCRIPT_KEY] : [LATEST_TRANSCRIPT_KEY];
   const data = await chrome.storage.local.get(keys);
-  const transcript = data[`${PREFIX}${meetingId}`];
-
-  if (transcript?.text || transcript?.lines?.length) {
-    downloadMeetingId = meetingId;
-  } else {
-    downloadMeetingId = state?.inCall ? undefined : data[LATEST_TRANSCRIPT_KEY];
+  let transcript = data[key];
+  let candidate = key;
+  const latest = data[LATEST_TRANSCRIPT_KEY];
+  if (!(transcript?.text || transcript?.lines?.length) && latest && latest !== id) {
+    candidate = `${PREFIX}${latest}`;
+    transcript = (await chrome.storage.local.get(candidate))[candidate];
   }
-  downloadButton.disabled = busy || !downloadMeetingId;
-  downloadButton.textContent = downloadMeetingId && downloadMeetingId !== meetingId
+  if (refresh !== transcriptRefresh) return;
+  downloadKey = transcript?.text || transcript?.lines?.length ? candidate : undefined;
+  const downloadMeetingId = downloadKey ? transcript.meetingId || downloadKey.slice(PREFIX.length) : undefined;
+  downloadButton.disabled = busy || downloading || !downloadKey;
+  downloadButton.textContent = downloadKey && downloadMeetingId !== meetingId
     ? "Download latest transcript" : "Download transcript";
   downloadButton.title = downloadMeetingId ? `Meeting ${downloadMeetingId}` : "";
 }
@@ -102,21 +111,20 @@ toggleButton.addEventListener("click", async () => {
 });
 
 downloadButton.addEventListener("click", async () => {
-  const meetingId = downloadMeetingId;
-  if (!meetingId) return;
-  const key = `${PREFIX}${meetingId}`;
-  const { [key]: transcript } = await chrome.storage.local.get(key);
-  const contents = transcript?.text || (transcript?.lines || [])
-    .map(({ at, text }) => `[${new Date(at).toLocaleTimeString()}] ${text}`).join("\n");
-  if (!contents) return;
-
-  const blob = new Blob([contents], { type: "text/plain" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `meet-${meetingId}-transcript.txt`;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (!downloadKey || downloading) return;
+  downloading = true;
+  downloadButton.disabled = true;
+  downloadStatus.hidden = true;
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "MEET_NOTES_DOWNLOAD", key: downloadKey });
+    if (!result?.ok) throw new Error(result?.message || "Could not download the transcript.");
+  } catch (error) {
+    downloadStatus.textContent = error.message;
+    downloadStatus.hidden = false;
+  } finally {
+    downloading = false;
+    await refreshTranscript();
+  }
 });
 
 async function init() {

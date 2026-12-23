@@ -1,3 +1,5 @@
+importScripts("transcript-store.js", "transcript-downloads.js");
+
 const JOB_PREFIX = "meet-notes:drive-job:";
 const STATUS_KEY = "meet-notes:drive-status";
 const DRIVE_ALARM = "meet-notes:drive";
@@ -67,10 +69,7 @@ async function requestDrive(connection, payload) {
 }
 
 async function jobsFor(url) {
-  const local = chrome.storage.local;
-  const keys = local.getKeys ? await local.getKeys() : Object.keys(await local.get(null));
-  const jobKeys = keys.filter((key) => key.startsWith(JOB_PREFIX));
-  return Object.entries(await local.get(jobKeys))
+  return (await storedEntries(JOB_PREFIX))
     .filter(([, job]) => job.url === url)
     .sort(([, first], [, second]) => first.queuedAt - second.queuedAt);
 }
@@ -88,21 +87,18 @@ function updateStatus(job, state, details = {}) {
   return write;
 }
 
-async function queueCapture(message) {
-  const connection = await getConnection();
-  if (!connection) return;
-  const { captureId, title, text } = message;
+async function queueCapture(connection, { captureId, title, text, transcriptKey }) {
   if (typeof captureId !== "string" || !CAPTURE_ID.test(captureId) ||
       typeof title !== "string" || !title.trim() ||
       typeof text !== "string" || !text.trim()) return;
 
-  const job = { captureId, url: connection.url, title: title.slice(0, 250), queuedAt: Date.now() };
+  const job = { captureId, url: connection.url, title, transcriptKey, queuedAt: Date.now() };
   if (text.length > 1000000) {
     await updateStatus(job, "error", { message: "This transcript is too long for one Google Doc. Download the local copy." });
     return;
   }
 
-  await chrome.storage.local.set({ [`${JOB_PREFIX}${captureId}`]: { ...job, text, attempts: 0, retryAt: 0 } });
+  await chrome.storage.local.set({ [`${JOB_PREFIX}${captureId}`]: { ...job, attempts: 0, retryAt: 0 } });
   await updateStatus(job, "pending");
   if (!(await chrome.alarms.get(DRIVE_ALARM))) {
     await chrome.alarms.create(DRIVE_ALARM, { periodInMinutes: 1 });
@@ -112,22 +108,41 @@ async function queueCapture(message) {
 
 async function uploadJob(connection, key, job) {
   try {
+    // Jobs from older versions carry their own text. New jobs point to the
+    // finished recording so the pending upload doesn't create a second copy.
+    const transcriptKey = `${TRANSCRIPT_PREFIX}${job.captureId}`;
+    let text = job.text;
+    if (job.transcriptKey === transcriptKey) {
+      const data = await chrome.storage.local.get(transcriptKey);
+      text = data[transcriptKey]?.text;
+      if (!text) {
+        await chrome.storage.local.remove(key);
+        return;
+      }
+    }
     const result = await requestDrive(connection, {
       action: "save",
       captureId: job.captureId,
       title: job.title,
-      text: job.text,
+      text,
     });
     if (typeof result.documentId !== "string" || !DOCUMENT_ID.test(result.documentId)) {
       throw new UploadError("The script did not return a Google Doc link.");
     }
-    await updateStatus(job, "saved", { documentId: result.documentId });
-    await chrome.storage.local.remove(key);
+    await changeTranscripts(async () => {
+      await updateStatus(job, "saved", { documentId: result.documentId });
+      if (job.transcriptKey === transcriptKey) await removeTranscripts([transcriptKey]);
+      await chrome.storage.local.remove(key);
+    });
   } catch (error) {
     const attempts = job.attempts + 1;
     const retryAt = error.retryable ? Date.now() + Math.min(2 ** (attempts - 1), 60) * 60000 : null;
-    await chrome.storage.local.set({ [key]: { ...job, attempts, retryAt } });
-    await updateStatus(job, "error", { message: error.message, willRetry: retryAt !== null });
+    await changeTranscripts(async () => {
+      const data = await chrome.storage.local.get(key);
+      if (!data[key]) return;
+      await chrome.storage.local.set({ [key]: { ...job, attempts, retryAt } });
+      await updateStatus(job, "error", { message: error.message, willRetry: retryAt !== null });
+    });
   }
 }
 
@@ -198,9 +213,13 @@ async function manageConnection(message) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message?.type === "MEET_NOTES_DRIVE_FINISHED" && sender.frameId === 0 &&
+  if (message?.type?.startsWith("MEET_NOTES_TRANSCRIPT_") && sender.frameId === 0 &&
       sender.url?.startsWith("https://meet.google.com/")) {
-    queueCapture(message).then(() => reply({ ok: true }), () => reply({ ok: false }));
+    handleTranscript(message, sender).then(() => reply({ ok: true }), (error) => reply({ ok: false, message: error.message }));
+    return true;
+  }
+  if (message?.type === "MEET_NOTES_DOWNLOAD" && sender.url === chrome.runtime.getURL("popup.html")) {
+    downloadTranscript(message.key).then(() => reply({ ok: true }), (error) => reply({ ok: false, message: error.message }));
     return true;
   }
   if (!message?.type?.startsWith("MEET_NOTES_DRIVE_") || sender.url !== chrome.runtime.getURL("drive-settings.html")) return;
@@ -213,5 +232,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 chrome.alarms.onAlarm.addListener(({ name }) => {
   if (name === DRIVE_ALARM) void runQueue().catch(reportQueueError);
 });
-chrome.runtime.onStartup.addListener(() => { void runQueue().catch(reportQueueError); });
+chrome.runtime.onStartup.addListener(() => {
+  void runQueue().catch(reportQueueError);
+  void checkTranscriptDownloads().catch(reportQueueError);
+});
 chrome.runtime.onInstalled.addListener(() => { void runQueue().catch(reportQueueError); });

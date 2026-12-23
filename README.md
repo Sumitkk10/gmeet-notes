@@ -13,7 +13,7 @@ Meet Notes is a Chromium extension that saves Google Meet live captions locally 
 
 Each new transcript line includes the speaker name shown in Meet's captions, for example `You: Let's get started.`. When a caption has no visible name, the transcript labels it `Unknown speaker`.
 
-Transcript data is stored in the extension's local browser storage, under a key for that meeting. It remains there if you do not download it, until you remove the extension or clear its stored data. Captions are only captured while recording is active. Google Meet's page markup can change, so caption detection and the automatic captions button may need updates if Meet changes its interface.
+Meet Notes stores transcripts locally during capture. Once Drive confirms a save, the extension removes the local text and keeps the Google Doc link. Without Drive, a finished transcript is kept until the browser confirms its download or you finish another capture with captions. A download made before capture stops is a snapshot. Failed Drive uploads stay available locally for download or retry.
 
 ## Save finished captures to Google Drive
 
@@ -28,4 +28,4 @@ Once connected, Meet Notes creates one Google Doc in `gmeet-notes` when you leav
 5. Choose **Deploy → New deployment → Web app**. Set **Execute as** to **Me** and **Who has access** to **Anyone**. Authorize the deployment with your Google account. The extension calls the deployment directly using your setup code, and the script checks it before doing anything in Drive. Keep the code private. Some Google Workspace administrators restrict web app deployments.
 6. Paste the deployment URL ending in `/exec` into Meet Notes and select **Connect Google Drive**.
 
-The first export creates a `gmeet-notes` folder in My Drive if the script cannot find one it has access to. The popup links to the latest successful export. Temporary network failures are retried, and **Google Drive settings** lets you retry a pending upload after fixing a connection problem. The local transcript is still available from **Download transcript**.
+The first export creates a `gmeet-notes` folder in My Drive if the script cannot find one it has access to. The popup links to the Google Doc after a successful export. Temporary network failures are retried, and **Google Drive settings** lets you retry a pending upload after fixing a connection problem.
