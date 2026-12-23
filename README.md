@@ -22,10 +22,23 @@ Once connected, Meet Notes creates one Google Doc in `gmeet-notes` when you leav
 ### Connect your Drive
 
 1. Open **Google Drive settings** in the Meet Notes popup and choose **Copy setup code**.
-2. In the Google account that should own the Docs, open a new project at [Google Apps Script](https://script.google.com/). Replace the default script with [Code.gs](apps-script/Code.gs).
-3. In **Project Settings**, enable **Show "appsscript.json" manifest file in editor**. Replace the manifest with [appsscript.json](apps-script/appsscript.json). It enables Drive API v3 with the per-file `drive.file` scope.
+2. In the Google account that should own the Docs, open a new project at [Google Apps Script](https://script.google.com/). Replace the default script with [Code.gs](apps-script/Code.gs) and add a script file for [Summary.gs](apps-script/Summary.gs).
+3. In **Project Settings**, enable **Show "appsscript.json" manifest file in editor**. Replace the manifest with [appsscript.json](apps-script/appsscript.json). It enables the Drive and Docs APIs with the per-file `drive.file` scope, plus the permissions for the optional Gemini summary trigger.
 4. In **Project Settings → Script Properties**, add `MEET_NOTES_CODE` and paste your setup code as its value.
 5. Choose **Deploy → New deployment → Web app**. Set **Execute as** to **Me** and **Who has access** to **Anyone**. Authorize the deployment with your Google account. The extension calls the deployment directly using your setup code, and the script checks it before doing anything in Drive. Keep the code private. Some Google Workspace administrators restrict web app deployments.
 6. Paste the deployment URL ending in `/exec` into Meet Notes and select **Connect Google Drive**.
 
 The first export creates a `gmeet-notes` folder in My Drive if the script cannot find one it has access to. The popup links to the Google Doc after a successful export. Temporary network failures are retried, and **Google Drive settings** lets you retry a pending upload after fixing a connection problem.
+
+### Add automatic meeting notes with Gemini
+
+When enabled, each new Google Doc gets meeting notes at the front, followed by the original transcript starting on a new page. The notes cover the overview, key points, decisions, action items, and open questions. Owners and due dates are included when stated in the call.
+
+1. In your existing Apps Script project, update [Code.gs](apps-script/Code.gs) and [appsscript.json](apps-script/appsscript.json), and add [Summary.gs](apps-script/Summary.gs).
+2. Get a key from [Google AI Studio](https://aistudio.google.com/api-keys). In **Project Settings → Script Properties**, add `GEMINI_API_KEY` and leave `MEET_NOTES_CODE` in place. The key is stored in the script project. Enabling summaries sends transcript text from the saved Google Doc to the Gemini API.
+3. In the Apps Script editor, select `enableMeetNotesSummaries` from the function list and click **Run**. Approve the requested permissions. This checks the key and removes the old five-minute trigger if you previously set one up.
+4. Choose **Deploy → Manage deployments**, edit your existing web app, select **New version**, and deploy it. Keep using the same web app URL in Meet Notes.
+
+Saving a new transcript schedules a single background summary run at least one minute later, even after you close Brave. If the notes are still missing after an attempt fails, the script schedules up to three more attempts with minimum delays of one, two, and four minutes. When the queue is empty, no scheduled run remains. Existing documents are skipped.
+
+If a summary fails, the transcript stays in the Doc. Check **Executions** in Apps Script for details. After fixing the cause, run `retryFailedMeetNotesSummaries` to requeue summaries that reached the retry limit. The default model is Gemini 3.5 Flash-Lite. You can change it with the optional `GEMINI_MODEL` script property.

@@ -28,6 +28,19 @@ function findFolder_() {
   return files?.[0];
 }
 
+function savedCaptureReply_(document, appProperties) {
+  if (appProperties?.meetNotesSummary === "pending" && typeof scheduleSummary_ === "function" && summarySettings_()) {
+    try {
+      scheduleSummary_(summaryDueAt_({ appProperties }));
+    } catch {
+      // Retry scheduling through the usual upload queue. The capture ID lets
+      // that retry reuse the Doc that was already saved.
+      return reply_({ ok: false, error: "busy" });
+    }
+  }
+  return reply_({ ok: true, documentId: document.id });
+}
+
 function saveCapture_(data) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return reply_({ ok: false, error: "busy" });
@@ -37,23 +50,25 @@ function saveCapture_(data) {
     const { files } = Drive.Files.list({
       q: `trashed = false and mimeType = '${DOC_TYPE}' and appProperties has { key='meetNotesCapture' and value='${data.captureId}' }`,
       spaces: "drive",
-      fields: "files(id)",
+      fields: "files(id,appProperties)",
       pageSize: 1,
     });
-    if (files?.length) return reply_({ ok: true, documentId: files[0].id });
+    if (files?.length) return savedCaptureReply_(files[0], files[0].appProperties);
 
     const folder = findFolder_() || Drive.Files.create({
       name: FOLDER_NAME,
       mimeType: FOLDER_TYPE,
     }, null, { fields: "id" });
+    const appProperties = { meetNotesCapture: data.captureId };
+    if (typeof summarySettings_ === "function" && summarySettings_()) appProperties.meetNotesSummary = "pending";
     const document = Drive.Files.create({
       name: data.title.trim(),
       mimeType: DOC_TYPE,
       parents: [folder.id],
-      appProperties: { meetNotesCapture: data.captureId },
+      appProperties,
     }, Utilities.newBlob(data.text, "text/plain", "transcript.txt"), { fields: "id" });
 
-    return reply_({ ok: true, documentId: document.id });
+    return savedCaptureReply_(document, appProperties);
   } finally {
     lock.releaseLock();
   }
