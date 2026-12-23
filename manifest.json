@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Meet Notes",
+  "version": "0.1.0",
+  "description": "Save Google Meet captions as a transcript on your device.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": ["https://meet.google.com/*"],
+  "action": {
+    "default_title": "Meet Notes",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://meet.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

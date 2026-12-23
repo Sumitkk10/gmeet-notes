@@ -1,0 +1,9 @@
+* { box-sizing: border-box; }
+body { width: 300px; margin: 0; color: #202124; font: 14px/1.45 system-ui, sans-serif; }
+main { padding: 18px; }
+h1 { margin: 0 0 8px; font-size: 18px; }
+#status { min-height: 21px; margin: 0 0 14px; color: #5f6368; }
+button { width: 100%; border: 0; border-radius: 6px; padding: 10px 12px; background: #1a73e8; color: white; font: inherit; font-weight: 600; cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+.hint { margin: 12px 0 16px; color: #5f6368; font-size: 12px; }
+button.secondary { border: 1px solid #dadce0; background: white; color: #1a73e8; }
